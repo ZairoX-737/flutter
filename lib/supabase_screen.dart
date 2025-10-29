@@ -1,4 +1,4 @@
-
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -12,45 +12,62 @@ class SupabaseScreen extends StatefulWidget {
 }
 
 class _SupabaseScreenState extends State<SupabaseScreen> {
-  late final Future<List<Map<String, dynamic>>> _future;
+  List<Map<String, dynamic>> _products = [];
+  StreamSubscription<List<Map<String, dynamic>>>? _sub;
 
   @override
   void initState() {
     super.initState();
-    _future = _getProducts();
+    _sub = supabase
+        .from('products')
+        .stream(primaryKey: ['id'])
+        .listen((List<Map<String, dynamic>> data) {
+      setState(() => _products = data);
+    });
   }
 
-  Future<List<Map<String, dynamic>>> _getProducts() async {
-    final data = await supabase.from('products').select();
-    return data;
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Supabase Products'),
-      ),
-      body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _future,
+      appBar: AppBar(title: const Text('Supabase products')),
+      body: FutureBuilder<List<dynamic>>(
+        future: supabase.from('products').select(),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          final List<Map<String, dynamic>> items = _products.isNotEmpty
+              ? _products
+              : (snapshot.data
+                      ?.map((e) => Map<String, dynamic>.from(e as Map))
+                      .toList() ??
+                  const <Map<String, dynamic>>[]);
+
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              _products.isEmpty) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
+
+          if (snapshot.hasError && _products.isEmpty) {
+            return Center(child: Text('Ошибка: ${snapshot.error}'));
           }
-          if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return const Center(child: Text('No products found'));
+
+          if (items.isEmpty) {
+            return const Center(child: Text('Нет данных'));
           }
-          final products = snapshot.data!;
+
           return ListView.builder(
-            itemCount: products.length,
+            itemCount: items.length,
             itemBuilder: (context, index) {
-              final product = products[index];
+              final product = items[index];
+              final title = product['product_name']?.toString() ?? 'Без названия';
+              final calories = product['product_calories']?.toString() ?? '—';
               return ListTile(
-                title: Text(product['product_name'] ?? 'No name'),
-                subtitle: Text('Calories: ${product['product_calories'] ?? 'N/A'}'),
+                title: Text(title),
+                subtitle: Text('Калории: $calories'),
               );
             },
           );
